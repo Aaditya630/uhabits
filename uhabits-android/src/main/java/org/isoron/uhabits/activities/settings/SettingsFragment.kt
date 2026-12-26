@@ -38,6 +38,7 @@ import androidx.preference.ListPreference
 import androidx.preference.Preference
 import androidx.preference.PreferenceCategory
 import androidx.preference.PreferenceFragmentCompat
+import androidx.preference.SwitchPreferenceCompat
 import androidx.recyclerview.widget.RecyclerView
 import org.isoron.uhabits.HabitsApplication
 import org.isoron.uhabits.R
@@ -143,6 +144,13 @@ class SettingsFragment : PreferenceFragmentCompat(), OnSharedPreferenceChangeLis
                 Toast.makeText(requireContext(), "Signed out of Cloud Sync.", Toast.LENGTH_SHORT).show()
                 return true
             }
+            "cloudSyncAutoWifi" -> {
+                val syncManager = (requireContext().applicationContext as HabitsApplication).syncManager
+                val enabled = (preference as? SwitchPreferenceCompat)?.isChecked ?: false
+                syncManager.setAutoSyncWifiEnabled(enabled)
+                updateCloudSyncPreferences()
+                return true
+            }
         }
         return super.onPreferenceTreeClick(preference)
     }
@@ -168,15 +176,21 @@ class SettingsFragment : PreferenceFragmentCompat(), OnSharedPreferenceChangeLis
         val email = syncManager.currentEmail()
         val last = syncManager.lastSyncSummary()
         val statusPref = findPreference("cloudSyncStatus") ?: return
+        val autoWifiPref = findPreference("cloudSyncAutoWifi") as? SwitchPreferenceCompat
         val signInPref = findPreference("cloudSyncSignIn") ?: return
         val signOutPref = findPreference("cloudSyncSignOut") ?: return
 
+        autoWifiPref?.isChecked = syncManager.isAutoSyncWifiEnabled()
+
         if (!syncManager.isConfigured()) {
             statusPref.summary = "Missing SUPABASE_URL or SUPABASE_PUBLISHABLE_KEY in local.properties"
+            autoWifiPref?.isEnabled = false
             signInPref.isEnabled = false
             signOutPref.isVisible = false
             return
         }
+
+        autoWifiPref?.isEnabled = true
 
         if (email == null) {
             statusPref.summary = "Not signed in"

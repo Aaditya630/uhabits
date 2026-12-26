@@ -45,6 +45,7 @@ import org.isoron.uhabits.inject.ActivityContextModule
 import org.isoron.uhabits.inject.DaggerHabitsActivityComponent
 import org.isoron.uhabits.inject.HabitsActivityComponent
 import org.isoron.uhabits.inject.HabitsApplicationComponent
+import org.isoron.uhabits.sync.AutoSyncScheduler
 import org.isoron.uhabits.utils.applyRootViewInsets
 import org.isoron.uhabits.utils.dismissCurrentDialog
 import org.isoron.uhabits.utils.restartWithFade
@@ -145,6 +146,7 @@ class ListHabitsActivity : AppCompatActivity(), Preferences.Listener {
         screen.onDetached()
         adapter.cancelRefresh()
         dismissCurrentDialog()
+        (applicationContext as HabitsApplication).syncManager.onSyncFinished = null
         super.onPause()
     }
 
@@ -153,6 +155,24 @@ class ListHabitsActivity : AppCompatActivity(), Preferences.Listener {
         screen.onAttached()
         rootView.postInvalidate()
         midnightTimer.onResume()
+
+        val syncManager = (applicationContext as HabitsApplication).syncManager
+        syncManager.onSyncFinished = { result ->
+            runOnUiThread {
+                rootView.syncStatusText.text = result.message
+                if (result.success) {
+                    adapter.refresh()
+                    adapter.notifyDataSetChanged()
+                    rootView.postInvalidate()
+                }
+            }
+        }
+        if (syncManager.isAutoSyncWifiEnabled() &&
+            syncManager.isConfigured() &&
+            syncManager.currentEmail() != null
+        ) {
+            AutoSyncScheduler.scheduleSoon(this)
+        }
 
         if (appComponent.reminderScheduler.hasHabitsWithReminders()) {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {

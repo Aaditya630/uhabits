@@ -61,4 +61,8 @@
   - Added `SupabaseClient.kt` (publishable key + user JWT auth, paginated pulls, never logs keys/passwords/tokens) and `SyncManager.kt` (manual two-way sync, skips `YES_AUTO`, tracks soft deletes, pulls cloud first after backup restore).
   - Added non-overlapping **Sync now** bar at the bottom of `ListHabitsRootView` and **Cloud Sync** sign-in/sign-out in Settings.
   - Fixed immediate main habit list refresh after sync by calling `adapter.notifyDataSetChanged()` in `ListHabitsActivity` and reinstalled over Loop Custom (`Success`).
-  - Next: approve short plan for **Phase 4 (Chrome extension with reminders)**.
+  - Added Delete safety rule (`7283bd18`, pushed): active habits only show Archive; Delete appears only for archived habits with confirmation and is hidden if any active habit is selected.
+  - Fixed `client_updated_at` to record real edit time in `sync_state.db` v2 (`pending_edits`, covering main list, detail page, widgets, and notifications; `uhabits.db` stays at version `25`).
+  - Added Wi-Fi auto sync via Android's built-in `JobScheduler` (`AutoSyncJobService.kt`, unmetered only, retries with backoff, `AtomicBoolean` lock) + **Auto sync on Wi-Fi** switch in Settings; manual **Sync now** still works on mobile data.
+  - User confirmed both auto sync and real `client_updated_at` edit timestamps work.
+  - Next: build and test **Phase 4 (Chrome extension with reminders)** in `chrome-extension/`.

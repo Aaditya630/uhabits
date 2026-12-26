@@ -149,6 +149,13 @@
                 android:title="Account"
                 app:iconSpaceReserved="false" />
 
+        <SwitchPreferenceCompat
+                android:defaultValue="true"
+                android:key="cloudSyncAutoWifi"
+                android:summary="Sync when opening the app, after edits, and in the background on Wi-Fi"
+                android:title="Auto sync on Wi-Fi"
+                app:iconSpaceReserved="false" />
+
         <Preference
                 android:key="cloudSyncSignIn"
                 android:summary="Sign in with your Supabase email and password"

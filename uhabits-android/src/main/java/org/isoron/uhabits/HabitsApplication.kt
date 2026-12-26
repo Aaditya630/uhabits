@@ -29,6 +29,7 @@ import org.isoron.uhabits.inject.AppContextModule
 import org.isoron.uhabits.inject.DaggerHabitsApplicationComponent
 import org.isoron.uhabits.inject.HabitsApplicationComponent
 import org.isoron.uhabits.inject.HabitsModule
+import org.isoron.uhabits.sync.AutoSyncScheduler
 import org.isoron.uhabits.sync.SyncManager
 import org.isoron.uhabits.utils.DatabaseUtils
 import org.isoron.uhabits.widgets.WidgetUpdater
@@ -100,6 +101,12 @@ class HabitsApplication : Application() {
             commandRunner = component.commandRunner
         )
         syncManager.startListening()
+        if (syncManager.isAutoSyncWifiEnabled() &&
+            syncManager.isConfigured() &&
+            syncManager.currentEmail() != null
+        ) {
+            AutoSyncScheduler.schedulePeriodic(context)
+        }
 
         val taskRunner = component.taskRunner
         taskRunner.execute {

@@ -72,10 +72,27 @@ class SyncStateDatabase(context: Context) :
             )
             """.trimIndent()
         )
+        createPendingEditsTable(db)
+    }
+
+    private fun createPendingEditsTable(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS pending_edits (
+                kind TEXT NOT NULL,
+                habit_uuid TEXT NOT NULL,
+                entry_date TEXT NOT NULL,
+                edited_at TEXT NOT NULL,
+                PRIMARY KEY (kind, habit_uuid, entry_date)
+            )
+            """.trimIndent()
+        )
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        // Nothing to migrate for v1.
+        if (oldVersion < 2) {
+            createPendingEditsTable(db)
+        }
     }
 
     @Synchronized
@@ -272,11 +289,100 @@ class SyncStateDatabase(context: Context) :
         )
     }
 
+    @Synchronized
+    fun recordHabitEdit(habitUuid: String, editedAt: String) {
+        val cv = ContentValues().apply {
+            put("kind", KIND_HABIT)
+            put("habit_uuid", habitUuid)
+            put("entry_date", "")
+            put("edited_at", editedAt)
+        }
+        writableDatabase.insertWithOnConflict(
+            "pending_edits",
+            null,
+            cv,
+            SQLiteDatabase.CONFLICT_REPLACE
+        )
+    }
+
+    @Synchronized
+    fun recordEntryEdit(habitUuid: String, entryDate: String, editedAt: String) {
+        val cv = ContentValues().apply {
+            put("kind", KIND_ENTRY)
+            put("habit_uuid", habitUuid)
+            put("entry_date", entryDate)
+            put("edited_at", editedAt)
+        }
+        writableDatabase.insertWithOnConflict(
+            "pending_edits",
+            null,
+            cv,
+            SQLiteDatabase.CONFLICT_REPLACE
+        )
+    }
+
+    @Synchronized
+    fun getPendingHabitEdits(): Map<String, String> {
+        val result = HashMap<String, String>()
+        readableDatabase.rawQuery(
+            "SELECT habit_uuid, edited_at FROM pending_edits WHERE kind = ?",
+            arrayOf(KIND_HABIT)
+        ).use { c ->
+            while (c.moveToNext()) {
+                result[c.getString(0)] = c.getString(1)
+            }
+        }
+        return result
+    }
+
+    @Synchronized
+    fun getPendingEntryEdits(): Map<Pair<String, String>, String> {
+        val result = HashMap<Pair<String, String>, String>()
+        readableDatabase.rawQuery(
+            "SELECT habit_uuid, entry_date, edited_at FROM pending_edits WHERE kind = ?",
+            arrayOf(KIND_ENTRY)
+        ).use { c ->
+            while (c.moveToNext()) {
+                result[c.getString(0) to c.getString(1)] = c.getString(2)
+            }
+        }
+        return result
+    }
+
+    @Synchronized
+    fun removePendingHabitEdit(habitUuid: String) {
+        writableDatabase.delete(
+            "pending_edits",
+            "kind = ? AND habit_uuid = ?",
+            arrayOf(KIND_HABIT, habitUuid)
+        )
+    }
+
+    @Synchronized
+    fun removePendingEntryEdit(habitUuid: String, entryDate: String) {
+        writableDatabase.delete(
+            "pending_edits",
+            "kind = ? AND habit_uuid = ? AND entry_date = ?",
+            arrayOf(KIND_ENTRY, habitUuid, entryDate)
+        )
+    }
+
+    @Synchronized
+    fun isAutoSyncWifiEnabled(): Boolean {
+        return getMeta(KEY_AUTO_SYNC_WIFI) != "0"
+    }
+
+    @Synchronized
+    fun setAutoSyncWifiEnabled(enabled: Boolean) {
+        setMeta(KEY_AUTO_SYNC_WIFI, if (enabled) "1" else "0")
+    }
+
     companion object {
         private const val DB_NAME = "sync_state.db"
-        private const val DB_VERSION = 1
+        private const val DB_VERSION = 2
 
         const val KIND_HABIT = "habit"
+        const val KIND_ENTRY = "entry"
         const val KEY_AUTH_EMAIL = "auth_email"
         const val KEY_AUTH_USER_ID = "auth_user_id"
         const val KEY_AUTH_ACCESS_TOKEN = "auth_access_token"
@@ -287,5 +393,6 @@ class SyncStateDatabase(context: Context) :
         const val KEY_LAST_SYNC_SUMMARY = "last_sync_summary"
         const val KEY_LAST_SYNC_AT_MS = "last_sync_at_ms"
         const val KEY_BACKUP_RESTORED = "backup_restored"
+        const val KEY_AUTO_SYNC_WIFI = "auto_sync_wifi"
     }
 }

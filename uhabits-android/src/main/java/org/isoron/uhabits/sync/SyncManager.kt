@@ -1,10 +1,18 @@
 package org.isoron.uhabits.sync
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import org.isoron.platform.time.LocalDate
+import org.isoron.uhabits.core.commands.ArchiveHabitsCommand
+import org.isoron.uhabits.core.commands.ChangeHabitColorCommand
 import org.isoron.uhabits.core.commands.Command
 import org.isoron.uhabits.core.commands.CommandRunner
+import org.isoron.uhabits.core.commands.CreateHabitCommand
+import org.isoron.uhabits.core.commands.CreateRepetitionCommand
 import org.isoron.uhabits.core.commands.DeleteHabitsCommand
+import org.isoron.uhabits.core.commands.EditHabitCommand
+import org.isoron.uhabits.core.commands.UnarchiveHabitsCommand
 import org.isoron.uhabits.core.models.Entry
 import org.isoron.uhabits.core.models.Frequency
 import org.isoron.uhabits.core.models.Habit
@@ -47,9 +55,13 @@ class SyncManager(
         val downloadedEntries: Int = 0
     )
 
-    private val stateDb = SyncStateDatabase(context)
+    private val appContext = context.applicationContext
+    private val stateDb = SyncStateDatabase(appContext)
     private val client = SupabaseClient()
     private val isSyncing = AtomicBoolean(false)
+
+    @Volatile
+    var onSyncFinished: ((SyncResult) -> Unit)? = null
 
     fun startListening() {
         commandRunner.addListener(this)
@@ -60,14 +72,71 @@ class SyncManager(
     }
 
     override fun onCommandFinished(command: Command) {
-        if (command is DeleteHabitsCommand) {
-            val deletedAt = isoNow()
-            for (h in command.selected) {
-                val uuid = h.uuid?.trim().orEmpty()
+        val editedAt = isoNow()
+        var changed = false
+        when (command) {
+            is CreateHabitCommand -> {
+                val uuid = command.model.uuid?.trim().orEmpty()
                 if (uuid.isNotEmpty()) {
-                    stateDb.addPendingHabitDelete(uuid, deletedAt)
+                    stateDb.recordHabitEdit(uuid, editedAt)
+                    changed = true
                 }
             }
+            is EditHabitCommand -> {
+                val uuid = habitList.getById(command.habitId)?.uuid?.trim().orEmpty()
+                if (uuid.isNotEmpty()) {
+                    stateDb.recordHabitEdit(uuid, editedAt)
+                    changed = true
+                }
+            }
+            is ArchiveHabitsCommand -> {
+                for (h in command.selected) {
+                    val uuid = h.uuid?.trim().orEmpty()
+                    if (uuid.isNotEmpty()) {
+                        stateDb.recordHabitEdit(uuid, editedAt)
+                        changed = true
+                    }
+                }
+            }
+            is UnarchiveHabitsCommand -> {
+                for (h in command.selected) {
+                    val uuid = h.uuid?.trim().orEmpty()
+                    if (uuid.isNotEmpty()) {
+                        stateDb.recordHabitEdit(uuid, editedAt)
+                        changed = true
+                    }
+                }
+            }
+            is ChangeHabitColorCommand -> {
+                for (h in command.selected) {
+                    val uuid = h.uuid?.trim().orEmpty()
+                    if (uuid.isNotEmpty()) {
+                        stateDb.recordHabitEdit(uuid, editedAt)
+                        changed = true
+                    }
+                }
+            }
+            is CreateRepetitionCommand -> {
+                val uuid = command.habit.uuid?.trim().orEmpty()
+                if (uuid.isNotEmpty() && command.value != Entry.YES_AUTO) {
+                    val dateStr = toIsoDate(command.timestamp.toLocalDate())
+                    stateDb.recordEntryEdit(uuid, dateStr, editedAt)
+                    changed = true
+                }
+            }
+            is DeleteHabitsCommand -> {
+                for (h in command.selected) {
+                    val uuid = h.uuid?.trim().orEmpty()
+                    if (uuid.isNotEmpty()) {
+                        stateDb.removePendingHabitEdit(uuid)
+                        stateDb.addPendingHabitDelete(uuid, editedAt)
+                        changed = true
+                    }
+                }
+            }
+        }
+        if (changed && isAutoSyncWifiEnabled() && isConfigured() && currentEmail() != null) {
+            AutoSyncScheduler.scheduleSoon(appContext)
         }
     }
 
@@ -81,14 +150,46 @@ class SyncManager(
 
     fun lastSyncSummary(): String? = stateDb.getMeta(SyncStateDatabase.KEY_LAST_SYNC_SUMMARY)
 
+    fun isAutoSyncWifiEnabled(): Boolean = stateDb.isAutoSyncWifiEnabled()
+
+    fun setAutoSyncWifiEnabled(enabled: Boolean) {
+        stateDb.setAutoSyncWifiEnabled(enabled)
+        if (enabled && isConfigured() && currentEmail() != null) {
+            AutoSyncScheduler.schedulePeriodic(appContext)
+            AutoSyncScheduler.scheduleSoon(appContext)
+        } else {
+            AutoSyncScheduler.cancelAll(appContext)
+        }
+    }
+
+    fun isOnUnmeteredNetwork(): Boolean {
+        val cm = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            ?: return false
+        val network = cm.activeNetwork ?: return false
+        val caps = cm.getNetworkCapabilities(network) ?: return false
+        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+    }
+
+    fun syncIfAutoEnabled(): SyncResult? {
+        if (!isAutoSyncWifiEnabled()) return null
+        if (!isConfigured() || currentEmail() == null) return null
+        if (!isOnUnmeteredNetwork()) return null
+        return syncNow()
+    }
+
     fun signIn(email: String, password: String): SyncStateDatabase.AuthSession {
         val session = client.signIn(email, password)
         stateDb.saveSession(session)
+        if (isAutoSyncWifiEnabled()) {
+            AutoSyncScheduler.schedulePeriodic(appContext)
+        }
         return session
     }
 
     fun signOut() {
         stateDb.clearSession()
+        AutoSyncScheduler.cancelAll(appContext)
     }
 
     fun syncNow(): SyncResult {
@@ -124,6 +225,8 @@ class SyncManager(
                 // Push ONLY rows that exist in the restored backup and do NOT exist in cloud yet.
                 val syncedHabits = stateDb.getAllSyncedHabits()
                 val syncedEntries = stateDb.getAllSyncedEntries()
+                val pendingHabitEdits = stateDb.getPendingHabitEdits()
+                val pendingEntryEdits = stateDb.getPendingEntryEdits()
                 val newHabitRows = mutableListOf<JSONObject>()
                 val newHabitMeta = mutableListOf<Triple<String, String, String>>()
                 val newEntryRows = mutableListOf<JSONObject>()
@@ -135,8 +238,9 @@ class SyncManager(
                     if (uuid.isEmpty()) continue
                     if (!syncedHabits.containsKey(uuid)) {
                         val hash = hashHabit(habit)
-                        newHabitRows.add(habitToJson(session.userId, habit, nowIso, null))
-                        newHabitMeta.add(Triple(uuid, hash, nowIso))
+                        val editedAt = pendingHabitEdits[uuid] ?: nowIso
+                        newHabitRows.add(habitToJson(session.userId, habit, editedAt, null))
+                        newHabitMeta.add(Triple(uuid, hash, editedAt))
                     }
                     for (entry in habit.originalEntries.getKnown()) {
                         if (entry.value == Entry.YES_AUTO) continue
@@ -144,8 +248,9 @@ class SyncManager(
                         val key = uuid to dateStr
                         if (!syncedEntries.containsKey(key)) {
                             val hash = hashEntry(entry)
-                            newEntryRows.add(entryToJson(session.userId, uuid, dateStr, entry, nowIso, null))
-                            newEntryMeta.add(Quad(uuid, dateStr, hash, nowIso))
+                            val editedAt = pendingEntryEdits[key] ?: nowIso
+                            newEntryRows.add(entryToJson(session.userId, uuid, dateStr, entry, editedAt, null))
+                            newEntryMeta.add(Quad(uuid, dateStr, hash, editedAt))
                         }
                     }
                 }
@@ -154,6 +259,7 @@ class SyncManager(
                     client.upsertHabits(session.accessToken, newHabitRows)
                     for ((uuid, hash, ts) in newHabitMeta) {
                         stateDb.putSyncedHabit(uuid, hash, ts)
+                        stateDb.removePendingHabitEdit(uuid)
                     }
                     uploadedHabits = newHabitRows.size
                 }
@@ -161,6 +267,7 @@ class SyncManager(
                     client.upsertEntries(session.accessToken, newEntryRows)
                     for (m in newEntryMeta) {
                         stateDb.putSyncedEntry(m.uuid, m.dateStr, m.hash, m.ts)
+                        stateDb.removePendingEntryEdit(m.uuid, m.dateStr)
                     }
                     uploadedEntries = newEntryRows.size
                 }
@@ -212,8 +319,10 @@ class SyncManager(
                     uploadedHabits += deleteHabitRows.size
                 }
 
-                // Push locally created/modified habits and manual entries.
+                // Push locally created/modified habits and manual entries using real edit times.
                 val syncedEntries = stateDb.getAllSyncedEntries()
+                val pendingHabitEdits = stateDb.getPendingHabitEdits()
+                val pendingEntryEdits = stateDb.getPendingEntryEdits()
                 val habitRows = mutableListOf<JSONObject>()
                 val habitMeta = mutableListOf<Triple<String, String, String>>()
                 val entryRows = mutableListOf<JSONObject>()
@@ -226,18 +335,21 @@ class SyncManager(
                     val hHash = hashHabit(habit)
                     val prevHabit = syncedHabits[uuid]
                     if (prevHabit == null || prevHabit.payloadHash != hHash) {
-                        habitRows.add(habitToJson(session.userId, habit, nowIso, null))
-                        habitMeta.add(Triple(uuid, hHash, nowIso))
+                        val editedAt = pendingHabitEdits[uuid] ?: nowIso
+                        habitRows.add(habitToJson(session.userId, habit, editedAt, null))
+                        habitMeta.add(Triple(uuid, hHash, editedAt))
                     }
                     for (entry in habit.originalEntries.getKnown()) {
                         // Never upload automatically calculated YES_AUTO entries.
                         if (entry.value == Entry.YES_AUTO) continue
                         val dateStr = toIsoDate(entry.timestamp.toLocalDate())
                         val eHash = hashEntry(entry)
-                        val prevEntry = syncedEntries[uuid to dateStr]
+                        val key = uuid to dateStr
+                        val prevEntry = syncedEntries[key]
                         if (prevEntry == null || prevEntry.payloadHash != eHash) {
-                            entryRows.add(entryToJson(session.userId, uuid, dateStr, entry, nowIso, null))
-                            entryMeta.add(Quad(uuid, dateStr, eHash, nowIso))
+                            val editedAt = pendingEntryEdits[key] ?: nowIso
+                            entryRows.add(entryToJson(session.userId, uuid, dateStr, entry, editedAt, null))
+                            entryMeta.add(Quad(uuid, dateStr, eHash, editedAt))
                         }
                     }
                 }
@@ -246,6 +358,7 @@ class SyncManager(
                     client.upsertHabits(session.accessToken, habitRows)
                     for ((uuid, hash, ts) in habitMeta) {
                         stateDb.putSyncedHabit(uuid, hash, ts)
+                        stateDb.removePendingHabitEdit(uuid)
                     }
                     uploadedHabits += habitRows.size
                 }
@@ -253,6 +366,7 @@ class SyncManager(
                     client.upsertEntries(session.accessToken, entryRows)
                     for (m in entryMeta) {
                         stateDb.putSyncedEntry(m.uuid, m.dateStr, m.hash, m.ts)
+                        stateDb.removePendingEntryEdit(m.uuid, m.dateStr)
                     }
                     uploadedEntries += entryRows.size
                 }
@@ -271,7 +385,7 @@ class SyncManager(
                 "$downloadedHabits↓ habits, $downloadedEntries↓ entries"
             stateDb.setMeta(SyncStateDatabase.KEY_LAST_SYNC_SUMMARY, summary)
             stateDb.setMeta(SyncStateDatabase.KEY_LAST_SYNC_AT_MS, System.currentTimeMillis().toString())
-            return SyncResult(
+            val result = SyncResult(
                 success = true,
                 message = summary,
                 uploadedHabits = uploadedHabits,
@@ -279,6 +393,8 @@ class SyncManager(
                 downloadedHabits = downloadedHabits,
                 downloadedEntries = downloadedEntries
             )
+            onSyncFinished?.invoke(result)
+            return result
         } catch (e: IOException) {
             return finishError(e.message ?: "Sync failed. Check your connection.")
         } catch (e: Exception) {
@@ -548,7 +664,9 @@ class SyncManager(
 
     private fun finishError(msg: String): SyncResult {
         stateDb.setMeta(SyncStateDatabase.KEY_LAST_SYNC_SUMMARY, msg)
-        return SyncResult(false, msg)
+        val result = SyncResult(false, msg)
+        onSyncFinished?.invoke(result)
+        return result
     }
 
     private data class Quad(
