@@ -18,7 +18,7 @@
 
 ## Phases
 - [x] **Phase 1:** Build unchanged Loop side-by-side on phone
-- [ ] **Phase 2:** Supabase schema
+- [x] **Phase 2:** Supabase schema
 - [ ] **Phase 3:** Phone sync (offline-first, two-way)
 - [ ] **Phase 4:** Website / web extension
 - [ ] **Phase 5:** MCP server for Hermes
@@ -49,3 +49,8 @@
   - Installed `org.isoron.uhabits.custom` side-by-side on Redmi 6A (`Success`).
   - User confirmed app works and backup imported correctly.
   - Next (in a new chat): show short plan for **Phase 2 (Supabase schema)** and wait for approval.
+- **Phase 2 (complete, committed locally):**
+  - Added `supabase/migrations/001_initial_schema.sql` (`habits` and `entries` only, midnight-to-midnight `entry_date`, text `habit_uuid`, `handle_sync_write()` trigger rejecting older `client_updated_at` and advancing `updated_at`, `value <> 1` blocking `YES_AUTO`, RLS + no `DELETE` privilege/policy).
+  - Added `supabase/tests/test_schema.sql` (`BEGIN ... ROLLBACK` test suite verifying ownership, duplicates, `YES_AUTO` rejection, stale-write protection, soft deletes, and incremental sync).
+  - User ran both scripts in Supabase SQL Editor (`ALL TESTS PASSED`), created their email user, and turned public sign-ups off.
+  - Next: approve short plan for **Phase 3 (Android sync)** using test habits only in Loop Custom.
