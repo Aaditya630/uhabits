@@ -30,6 +30,7 @@ import nl.dionsegijn.konfetti.core.Party
 import nl.dionsegijn.konfetti.core.Position
 import nl.dionsegijn.konfetti.core.emitter.Emitter
 import org.isoron.platform.gui.toInt
+import org.isoron.uhabits.HabitsApplication
 import org.isoron.uhabits.R
 import org.isoron.uhabits.activities.common.dialogs.CheckmarkDialog
 import org.isoron.uhabits.activities.common.dialogs.ColorPickerDialogFactory
@@ -347,6 +348,9 @@ class ListHabitsScreen
             importTaskFactory.create(file) { result ->
                 when (result) {
                     ImportDataTask.SUCCESS -> {
+                        (activity.applicationContext as HabitsApplication)
+                            .syncManager
+                            .markBackupRestored()
                         adapter.refresh()
                         activity.showMessage(activity.resources.getString(R.string.habits_imported))
                     }

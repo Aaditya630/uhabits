@@ -25,10 +25,15 @@ import android.content.SharedPreferences.OnSharedPreferenceChangeListener
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
+import android.text.InputType
 import android.util.Log
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
 import androidx.preference.ListPreference
 import androidx.preference.Preference
 import androidx.preference.PreferenceCategory
@@ -127,6 +132,17 @@ class SettingsFragment : PreferenceFragmentCompat(), OnSharedPreferenceChangeLis
                 activity?.startActivitySafely(intent)
                 return true
             }
+            "cloudSyncSignIn" -> {
+                showCloudSignInDialog()
+                return true
+            }
+            "cloudSyncSignOut" -> {
+                val syncManager = (requireContext().applicationContext as HabitsApplication).syncManager
+                syncManager.signOut()
+                updateCloudSyncPreferences()
+                Toast.makeText(requireContext(), "Signed out of Cloud Sync.", Toast.LENGTH_SHORT).show()
+                return true
+            }
         }
         return super.onPreferenceTreeClick(preference)
     }
@@ -141,8 +157,97 @@ class SettingsFragment : PreferenceFragmentCompat(), OnSharedPreferenceChangeLis
             devCategory.isVisible = false
         }
         updateWeekdayPreference()
+        updateCloudSyncPreferences()
 
         findPreference("reminderSound").isVisible = false
+    }
+
+    private fun updateCloudSyncPreferences() {
+        val app = requireContext().applicationContext as? HabitsApplication ?: return
+        val syncManager = app.syncManager
+        val email = syncManager.currentEmail()
+        val last = syncManager.lastSyncSummary()
+        val statusPref = findPreference("cloudSyncStatus") ?: return
+        val signInPref = findPreference("cloudSyncSignIn") ?: return
+        val signOutPref = findPreference("cloudSyncSignOut") ?: return
+
+        if (!syncManager.isConfigured()) {
+            statusPref.summary = "Missing SUPABASE_URL or SUPABASE_PUBLISHABLE_KEY in local.properties"
+            signInPref.isEnabled = false
+            signOutPref.isVisible = false
+            return
+        }
+
+        if (email == null) {
+            statusPref.summary = "Not signed in"
+            signInPref.isEnabled = true
+            signInPref.isVisible = true
+            signOutPref.isVisible = false
+        } else {
+            statusPref.summary = if (!last.isNullOrBlank()) {
+                "Signed in as $email\n$last"
+            } else {
+                "Signed in as $email"
+            }
+            signInPref.isVisible = false
+            signOutPref.isVisible = true
+        }
+    }
+
+    private fun showCloudSignInDialog() {
+        val ctx = requireContext()
+        val syncManager = (ctx.applicationContext as HabitsApplication).syncManager
+        val density = resources.displayMetrics.density
+        val pad = (20 * density).toInt()
+
+        val emailInput = EditText(ctx).apply {
+            hint = "Email"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
+        }
+        val passwordInput = EditText(ctx).apply {
+            hint = "Password"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+        }
+        val container = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, (12 * density).toInt(), pad, 0)
+            addView(emailInput)
+            addView(passwordInput)
+        }
+
+        AlertDialog.Builder(ctx)
+            .setTitle("Cloud Sync Sign In")
+            .setMessage("Nothing uploads until you tap \"Sync now\".")
+            .setView(container)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Sign in") { _, _ ->
+                val email = emailInput.text.toString().trim()
+                val password = passwordInput.text.toString()
+                if (email.isBlank() || password.isEmpty()) {
+                    Toast.makeText(ctx, "Enter both email and password.", Toast.LENGTH_SHORT).show()
+                    return@setPositiveButton
+                }
+                Toast.makeText(ctx, "Signing in...", Toast.LENGTH_SHORT).show()
+                Thread {
+                    try {
+                        syncManager.signIn(email, password)
+                        activity?.runOnUiThread {
+                            if (isAdded) {
+                                updateCloudSyncPreferences()
+                                Toast.makeText(ctx, "Signed in as $email", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    } catch (e: Exception) {
+                        val msg = e.message ?: "Sign-in failed."
+                        activity?.runOnUiThread {
+                            if (isAdded) {
+                                Toast.makeText(ctx, msg, Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    }
+                }.start()
+            }
+            .show()
     }
 
     private fun updateWeekdayPreference() {

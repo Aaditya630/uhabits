@@ -17,6 +17,8 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.agp)
     alias(libs.plugins.kotlin.android)
@@ -50,6 +52,23 @@ android {
         targetSdk = 36
         applicationId = "org.isoron.uhabits.custom"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        val localProps = Properties()
+        val localPropsFile = rootProject.file("local.properties")
+        if (localPropsFile.exists()) {
+            localPropsFile.inputStream().use { localProps.load(it) }
+        }
+        val supabaseUrl = (localProps.getProperty("SUPABASE_URL") ?: "")
+            .trim()
+            .removeSuffix("/")
+            .replace("\\", "\\\\")
+            .replace("\"", "\\\"")
+        val supabaseKey = (localProps.getProperty("SUPABASE_PUBLISHABLE_KEY") ?: "")
+            .trim()
+            .replace("\\", "\\\\")
+            .replace("\"", "\\\"")
+        buildConfigField("String", "SUPABASE_URL", "\"$supabaseUrl\"")
+        buildConfigField("String", "SUPABASE_PUBLISHABLE_KEY", "\"$supabaseKey\"")
     }
 
     signingConfigs {
@@ -85,6 +104,7 @@ android {
 
     kotlinOptions.jvmTarget = JavaVersion.VERSION_17.toString()
     buildFeatures.viewBinding = true
+    buildFeatures.buildConfig = true
     lint.abortOnError = false
 }
 

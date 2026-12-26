@@ -139,6 +139,31 @@
     </PreferenceCategory>
 
     <PreferenceCategory
+            android:key="cloudSyncCategory"
+            android:title="Cloud Sync">
+
+        <Preference
+                android:key="cloudSyncStatus"
+                android:selectable="false"
+                android:summary="Not signed in"
+                android:title="Account"
+                app:iconSpaceReserved="false" />
+
+        <Preference
+                android:key="cloudSyncSignIn"
+                android:summary="Sign in with your Supabase email and password"
+                android:title="Sign in"
+                app:iconSpaceReserved="false" />
+
+        <Preference
+                android:key="cloudSyncSignOut"
+                android:summary="Remove saved login from this phone"
+                android:title="Sign out"
+                app:iconSpaceReserved="false" />
+
+    </PreferenceCategory>
+
+    <PreferenceCategory
             android:key="pref_key_debug"
             android:title="@string/troubleshooting">
 

@@ -19,7 +19,7 @@
 ## Phases
 - [x] **Phase 1:** Build unchanged Loop side-by-side on phone
 - [x] **Phase 2:** Supabase schema
-- [ ] **Phase 3:** Phone sync (offline-first, two-way)
+- [x] **Phase 3:** Phone sync (offline-first, two-way)
 - [ ] **Phase 4:** Website / web extension
 - [ ] **Phase 5:** MCP server for Hermes
 - [ ] **Phase 6:** UI improvements from designs
@@ -54,3 +54,11 @@
   - Added `supabase/tests/test_schema.sql` (`BEGIN ... ROLLBACK` test suite verifying ownership, duplicates, `YES_AUTO` rejection, stale-write protection, soft deletes, and incremental sync).
   - User ran both scripts in Supabase SQL Editor (`ALL TESTS PASSED`), created their email user, and turned public sign-ups off.
   - Next: approve short plan for **Phase 3 (Android sync)** using test habits only in Loop Custom.
+- **Phase 3 (complete, committed locally):**
+  - Read `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` from gitignored `local.properties` into `BuildConfig` (no `service_role` key anywhere).
+  - Added `INTERNET` permission in `AndroidManifest.xml`.
+  - Added separate `sync_state.db` (`SyncStateDatabase.kt`) so Loop's `uhabits.db` stays untouched at version `25` and backup/export keep working.
+  - Added `SupabaseClient.kt` (publishable key + user JWT auth, paginated pulls, never logs keys/passwords/tokens) and `SyncManager.kt` (manual two-way sync, skips `YES_AUTO`, tracks soft deletes, pulls cloud first after backup restore).
+  - Added non-overlapping **Sync now** bar at the bottom of `ListHabitsRootView` and **Cloud Sync** sign-in/sign-out in Settings.
+  - Fixed immediate main habit list refresh after sync by calling `adapter.notifyDataSetChanged()` in `ListHabitsActivity` and reinstalled over Loop Custom (`Success`).
+  - Next: approve short plan for **Phase 4 (Chrome extension with reminders)**.

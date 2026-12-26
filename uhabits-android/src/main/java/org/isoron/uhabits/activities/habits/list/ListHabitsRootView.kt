@@ -20,9 +20,16 @@
 package org.isoron.uhabits.activities.habits.list
 
 import android.content.Context
+import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.widget.Button
 import android.widget.FrameLayout
+import android.widget.LinearLayout
 import android.widget.RelativeLayout
+import android.widget.RelativeLayout.ABOVE
+import android.widget.TextView
 import nl.dionsegijn.konfetti.xml.KonfettiView
 import org.isoron.uhabits.R
 import org.isoron.uhabits.activities.common.views.ScrollableChart
@@ -44,6 +51,7 @@ import org.isoron.uhabits.inject.ActivityScope
 import org.isoron.uhabits.utils.addAtBottom
 import org.isoron.uhabits.utils.addAtTop
 import org.isoron.uhabits.utils.addBelow
+import org.isoron.uhabits.utils.applyBottomInset
 import org.isoron.uhabits.utils.buildToolbar
 import org.isoron.uhabits.utils.currentTheme
 import org.isoron.uhabits.utils.dim
@@ -76,6 +84,43 @@ class ListHabitsRootView @Inject constructor(
     val progressBar = TaskProgressBar(context, runner)
     val hintView: HintView
     val header = HeaderView(context, preferences, midnightTimer)
+    val syncStatusText = TextView(context).apply {
+        textSize = 11f
+        maxLines = 1
+        ellipsize = android.text.TextUtils.TruncateAt.END
+        setTextColor(sres.getColor(R.attr.contrast60))
+    }
+    val syncButton = Button(context).apply {
+        text = "Sync now"
+        isAllCaps = false
+        textSize = 12f
+        minHeight = 0
+        minimumHeight = 0
+        minWidth = 0
+        minimumWidth = 0
+        val padH = dp(12f).toInt()
+        val padV = dp(6f).toInt()
+        setPadding(padH, padV, padH, padV)
+    }
+    val syncBarContainer = FrameLayout(context).apply {
+        setBackgroundColor(sres.getColor(R.attr.contrast0))
+        val row = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            val padH = dp(12f).toInt()
+            val padV = dp(4f).toInt()
+            setPadding(padH, padV, padH, padV)
+            addView(
+                syncStatusText,
+                LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply {
+                    marginEnd = dp(8f).toInt()
+                }
+            )
+            addView(syncButton, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+        }
+        addView(row, MATCH_PARENT, WRAP_CONTENT)
+        applyBottomInset()
+    }
 
     init {
         val hints = resources.getStringArray(R.array.hints)
@@ -87,12 +132,23 @@ class ListHabitsRootView @Inject constructor(
             addAtTop(konfettiView)
             addAtTop(tbar)
             addBelow(header, tbar)
-            addBelow(listView, header, height = MATCH_PARENT)
-            addBelow(llEmpty, header, height = MATCH_PARENT)
+            addAtBottom(syncBarContainer)
+            addBelow(listView, header, height = MATCH_PARENT) {
+                it.addRule(ABOVE, syncBarContainer.id)
+            }
+            addBelow(llEmpty, header, height = MATCH_PARENT) {
+                it.addRule(ABOVE, syncBarContainer.id)
+            }
             addBelow(progressBar, header) {
                 it.topMargin = dp(-6.0f).toInt()
             }
-            addAtBottom(hintView)
+            hintView.id = View.generateViewId()
+            addView(
+                hintView,
+                RelativeLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+                    addRule(ABOVE, syncBarContainer.id)
+                }
+            )
         }
         rootView.setupToolbar(
             toolbar = tbar,

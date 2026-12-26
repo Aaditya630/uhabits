@@ -48,6 +48,7 @@ import org.isoron.uhabits.inject.HabitsApplicationComponent
 import org.isoron.uhabits.utils.applyRootViewInsets
 import org.isoron.uhabits.utils.dismissCurrentDialog
 import org.isoron.uhabits.utils.restartWithFade
+import org.isoron.uhabits.utils.showMessage
 
 class ListHabitsActivity : AppCompatActivity(), Preferences.Listener {
 
@@ -102,7 +103,41 @@ class ListHabitsActivity : AppCompatActivity(), Preferences.Listener {
         Thread.setDefaultUncaughtExceptionHandler(BaseExceptionHandler(this))
         component.listHabitsBehavior.onStartup()
         rootView.applyRootViewInsets()
+        rootView.syncButton.setOnClickListener { runManualSync() }
         setContentView(rootView)
+    }
+
+    private fun runManualSync() {
+        val syncManager = (applicationContext as HabitsApplication).syncManager
+        rootView.syncButton.isEnabled = false
+        rootView.syncButton.text = "Syncing..."
+        rootView.syncStatusText.text = "Syncing with cloud..."
+        Thread {
+            val result = syncManager.syncNow()
+            runOnUiThread {
+                rootView.syncButton.isEnabled = true
+                rootView.syncButton.text = "Sync now"
+                rootView.syncStatusText.text = result.message
+                if (result.success) {
+                    adapter.refresh()
+                    adapter.notifyDataSetChanged()
+                    rootView.postInvalidate()
+                }
+                showMessage(result.message)
+            }
+        }.start()
+    }
+
+    private fun updateSyncStatusBar() {
+        val syncManager = (applicationContext as HabitsApplication).syncManager
+        val email = syncManager.currentEmail()
+        val last = syncManager.lastSyncSummary()
+        rootView.syncStatusText.text = when {
+            !syncManager.isConfigured() -> "Cloud sync not configured"
+            email == null -> "Not signed in"
+            !last.isNullOrBlank() -> last
+            else -> "Signed in: $email"
+        }
     }
 
     override fun onPause() {
@@ -150,6 +185,7 @@ class ListHabitsActivity : AppCompatActivity(), Preferences.Listener {
             restartWithFade(ListHabitsActivity::class.java)
         }
         parseIntents()
+        updateSyncStatusBar()
         super.onResume()
     }
 
