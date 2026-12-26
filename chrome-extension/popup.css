@@ -1,0 +1,303 @@
+:root {
+  color-scheme: light dark;
+  --bg: #f6f7f9;
+  --card: #ffffff;
+  --text: #1c1f24;
+  --muted: #5d6673;
+  --border: #dfe3ea;
+  --accent: #00897b;
+  --yes: #2e7d32;
+  --skip: #f57c00;
+  --no: #c62828;
+  --unmarked: #757575;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #15171a;
+    --card: #1f2328;
+    --text: #f1f3f5;
+    --muted: #9aa4b2;
+    --border: #323842;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  width: 370px;
+  min-height: 220px;
+  max-height: 580px;
+  font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  overflow-y: auto;
+}
+
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 12px;
+  background: #2b2d30;
+  color: #ffffff;
+}
+
+.topbar h1 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+#topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.icon-btn,
+.text-btn,
+.chip-btn {
+  border: 1px solid transparent;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  border-radius: 6px;
+  font-size: 13px;
+  padding: 4px 8px;
+}
+
+.icon-btn:hover,
+.text-btn:hover,
+.chip-btn:hover {
+  background: rgba(127, 127, 127, 0.2);
+}
+
+.chip-btn {
+  border-color: var(--border);
+  background: var(--card);
+  color: var(--text);
+  font-size: 12px;
+}
+
+.status-bar {
+  padding: 6px 12px;
+  font-size: 12px;
+  background: rgba(0, 137, 123, 0.12);
+  color: var(--text);
+  border-bottom: 1px solid var(--border);
+}
+
+.status-bar.error {
+  background: rgba(198, 40, 40, 0.14);
+  color: var(--no);
+}
+
+.panel {
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.hint {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+input[type="url"],
+input[type="password"],
+input[type="email"],
+input[type="text"],
+input[type="number"],
+input[type="date"],
+input[type="time"] {
+  padding: 7px 9px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--card);
+  color: var(--text);
+  font-size: 13px;
+}
+
+.primary-btn {
+  padding: 9px 12px;
+  border: none;
+  border-radius: 6px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.primary-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.date-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--card);
+}
+
+.date-row input[type="date"] {
+  flex: 1;
+}
+
+.reminders-panel {
+  padding: 10px 12px;
+  background: var(--card);
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.reminder-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.switch-label {
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  color: var(--text);
+  font-size: 13px;
+}
+
+.reminder-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.small-note {
+  margin: 0;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.habits-list {
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.habit-card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--accent);
+  border-radius: 8px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.habit-title {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.habit-name {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.habit-meta {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.btn-group {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.state-btn {
+  flex: 1;
+  min-width: 58px;
+  padding: 5px 6px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.state-btn.active.yes {
+  background: var(--yes);
+  border-color: var(--yes);
+  color: #fff;
+}
+
+.state-btn.active.skip {
+  background: var(--skip);
+  border-color: var(--skip);
+  color: #fff;
+}
+
+.state-btn.active.no {
+  background: var(--no);
+  border-color: var(--no);
+  color: #fff;
+}
+
+.state-btn.active.unmarked {
+  background: var(--unmarked);
+  border-color: var(--unmarked);
+  color: #fff;
+}
+
+.num-row,
+.note-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.num-row input[type="number"],
+.note-row input[type="text"] {
+  flex: 1;
+  min-width: 0;
+  padding: 5px 7px;
+  font-size: 12px;
+}
+
+.empty-state {
+  text-align: center;
+  padding: 28px 12px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.hidden {
+  display: none !important;
+}

@@ -20,7 +20,7 @@
 - [x] **Phase 1:** Build unchanged Loop side-by-side on phone
 - [x] **Phase 2:** Supabase schema
 - [x] **Phase 3:** Phone sync (offline-first, two-way)
-- [ ] **Phase 4:** Website / web extension
+- [x] **Phase 4:** Website / web extension
 - [ ] **Phase 5:** MCP server for Hermes
 - [ ] **Phase 6:** UI improvements from designs
 
@@ -66,3 +66,10 @@
   - Added Wi-Fi auto sync via Android's built-in `JobScheduler` (`AutoSyncJobService.kt`, unmetered only, retries with backoff, `AtomicBoolean` lock) + **Auto sync on Wi-Fi** switch in Settings; manual **Sync now** still works on mobile data.
   - User confirmed both auto sync and real `client_updated_at` edit timestamps work.
   - Next: build and test **Phase 4 (Chrome extension with reminders)** in `chrome-extension/`.
+- **Phase 4 (complete, committed locally):**
+  - Built plain HTML/CSS/JS Manifest V3 Chrome extension in `chrome-extension/` (no build step, free, loaded unpacked).
+  - Reuses the same Supabase `habits` and `entries` tables using only the publishable key + email login (stored in `chrome.storage.local`, never in Git).
+  - Supports date picker, Yes/Skip/No/Clear, numerical values (`value * 1000`), notes, real `client_updated_at`, and never uploads `YES_AUTO` (`1`).
+  - Schedules Chrome alarm notifications from synced Loop habit reminder times plus an optional daily reminder and test notification button.
+  - User confirmed the extension works.
+  - Next: fix Android foreground auto sync & live status bar, then plan **Phase 5 (MCP server for Hermes)**.

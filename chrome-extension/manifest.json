@@ -1,0 +1,21 @@
+{
+  "manifest_version": 3,
+  "name": "Loop Custom — Habit Tracker",
+  "version": "1.0.0",
+  "description": "Log your Loop Custom habits from Chrome with daily reminders, synced via Supabase.",
+  "permissions": [
+    "storage",
+    "alarms",
+    "notifications"
+  ],
+  "host_permissions": [
+    "https://*.supabase.co/*"
+  ],
+  "action": {
+    "default_title": "Loop Custom",
+    "default_popup": "popup.html"
+  },
+  "background": {
+    "service_worker": "background.js"
+  }
+}

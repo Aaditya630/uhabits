@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Loop Custom</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <header class="topbar">
+    <h1>Loop Custom</h1>
+    <div id="topbar-actions" class="hidden">
+      <button id="btn-refresh" class="icon-btn" title="Refresh habits">↻</button>
+      <button id="btn-reminders" class="icon-btn" title="Daily reminders">🔔</button>
+      <button id="btn-signout" class="text-btn" title="Sign out">Sign out</button>
+    </div>
+  </header>
+
+  <div id="status-bar" class="status-bar hidden"></div>
+
+  <!-- Login View -->
+  <section id="login-view" class="panel">
+    <p class="hint">Sign in with your Supabase project URL, publishable key, and account. Stored only in this browser.</p>
+    <label>
+      Supabase URL
+      <input id="input-url" type="url" placeholder="https://YOUR-PROJECT.supabase.co" autocomplete="off" />
+    </label>
+    <label>
+      Publishable key
+      <input id="input-key" type="password" placeholder="sb_publishable_..." autocomplete="off" />
+    </label>
+    <label>
+      Email
+      <input id="input-email" type="email" placeholder="you@example.com" autocomplete="username" />
+    </label>
+    <label>
+      Password
+      <input id="input-password" type="password" placeholder="••••••••" autocomplete="current-password" />
+    </label>
+    <button id="btn-signin" class="primary-btn">Sign in</button>
+  </section>
+
+  <!-- Main Habits View -->
+  <section id="habits-view" class="hidden">
+    <div class="date-row">
+      <button id="btn-prev-day" class="icon-btn" title="Previous day">‹</button>
+      <input id="input-date" type="date" />
+      <button id="btn-next-day" class="icon-btn" title="Next day">›</button>
+      <button id="btn-today" class="chip-btn">Today</button>
+    </div>
+
+    <div id="reminders-panel" class="reminders-panel hidden">
+      <div class="reminder-row">
+        <label class="switch-label">
+          <input id="chk-daily-reminder" type="checkbox" />
+          Daily reminder
+        </label>
+        <input id="input-reminder-time" type="time" value="20:00" />
+      </div>
+      <div class="reminder-actions">
+        <button id="btn-save-reminder" class="chip-btn">Save</button>
+        <button id="btn-test-notification" class="chip-btn">Test notification</button>
+      </div>
+      <p class="small-note">Your Loop habit reminder times are also scheduled automatically.</p>
+    </div>
+
+    <div id="habits-list" class="habits-list"></div>
+  </section>
+
+  <script src="popup.js"></script>
+</body>
+</html>
