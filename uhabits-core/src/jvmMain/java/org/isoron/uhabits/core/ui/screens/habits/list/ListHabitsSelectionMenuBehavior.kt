@@ -45,6 +45,13 @@ class ListHabitsSelectionMenuBehavior @Inject constructor(
         return adapter.getSelected().size == 1
     }
 
+    fun canDelete(): Boolean {
+        val selected = adapter.getSelected()
+        if (selected.isEmpty()) return false
+        for (habit in selected) if (!habit.isArchived) return false
+        return true
+    }
+
     fun canUnarchive(): Boolean {
         for (habit in adapter.getSelected()) if (!habit.isArchived) return false
         return true
@@ -64,6 +71,7 @@ class ListHabitsSelectionMenuBehavior @Inject constructor(
     }
 
     fun onDeleteHabits() {
+        if (!canDelete()) return
         screen.showDeleteConfirmationScreen(
             {
                 adapter.performRemove(adapter.getSelected())

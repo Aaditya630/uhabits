@@ -57,7 +57,10 @@ class ShowHabitMenuPresenter(
         )
     }
 
+    fun canDelete(): Boolean = habit.isArchived
+
     fun onDeleteHabit() {
+        if (!canDelete()) return
         screen.showDeleteConfirmationScreen {
             commandRunner.run(DeleteHabitsCommand(habitList, listOf(habit)))
             screen.close()

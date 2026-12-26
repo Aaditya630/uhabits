@@ -75,12 +75,14 @@ class ListHabitsSelectionMenu @Inject constructor(
         val itemColor = menu.findItem(R.id.action_color)
         val itemArchive = menu.findItem(R.id.action_archive_habit)
         val itemUnarchive = menu.findItem(R.id.action_unarchive_habit)
+        val itemDelete = menu.findItem(R.id.action_delete)
         val itemNotify = menu.findItem(R.id.action_notify)
 
         itemColor.isVisible = true
         itemEdit.isVisible = behavior.canEdit()
         itemArchive.isVisible = behavior.canArchive()
         itemUnarchive.isVisible = behavior.canUnarchive()
+        itemDelete.isVisible = behavior.canDelete()
         itemNotify.isVisible = prefs.isDeveloper
         activeActionMode?.title = listAdapter.selected.size.toString()
         return true
