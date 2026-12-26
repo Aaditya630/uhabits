@@ -1,0 +1,51 @@
+# AGENTS.md — Custom Loop Habit Tracker
+
+## Setup
+- **Fork:** https://github.com/Aaditya630/uhabits
+- **Base tag / branch:** `v2.3.2` -> `custom/v2.3.2`
+- **OS / Hardware:** Windows, 8GB RAM, RTX 3050 Ti
+- **Android SDK:** `F:\android sdk` (platform `android-36`, build-tools `36.0.0`, `platform-tools`)
+- **JDK (Java 17):** `C:\Program Files\Microsoft\jdk-17.0.21.103-hotspot` (Android Studio's `F:\Andstd\jbr` is Java 25, too new for Gradle 8.11.1)
+- **Test device:** Redmi 6A (Android 9) connected by USB
+- **App ID (side-by-side install):** `org.isoron.uhabits.custom` (debug label: `Loop Custom`)
+
+## Goal (everything on free tiers)
+1. Keep all of Loop's existing features and my data.
+2. Add Supabase email login and two-way sync, still working offline.
+3. A simple website/web extension to log habits from my laptop.
+4. An MCP server so my Hermes agent can read and log habits.
+5. UI improvements, last, from my designs.
+
+## Phases
+- [x] **Phase 1:** Build unchanged Loop side-by-side on phone
+- [ ] **Phase 2:** Supabase schema
+- [ ] **Phase 3:** Phone sync (offline-first, two-way)
+- [ ] **Phase 4:** Website / web extension
+- [ ] **Phase 5:** MCP server for Hermes
+- [ ] **Phase 6:** UI improvements from designs
+
+## Rules
+- Do one phase at a time. Stop after each, tell the user how to test it, and wait for their OK.
+- Before phases 2-6, show a short plan first.
+- Make small changes. Don't rewrite or upgrade working code without asking.
+- Never uninstall or clear data from any app on the user's phone.
+- Sync must preserve Yes, No, Unmarked, Skip, numeric values, notes, and schedules.
+- Never commit secrets. The Supabase `service_role` / secret key must never be in the app or website.
+- Commit to Git after the user confirms a phase works.
+- Explain what the user needs to do in simple words. Keep replies short.
+- Update this `AGENTS.md` after each phase.
+
+## Current Progress
+- **Phase 1 (complete & pushed):**
+  - Cloned `Aaditya630/uhabits` into `F:\antigrav\uhabits`.
+  - Created branch `custom/v2.3.2` from tag `v2.3.2`.
+  - Read `docs/BUILD.md` (note: outdated — v2.3.2 actually requires Java 17 & Gradle 8.11.1).
+  - Lowered `org.gradle.jvmargs` in `gradle.properties` to `-Xms512m -Xmx1280m` (for 8GB RAM).
+  - Updated `applicationId` to `org.isoron.uhabits.custom`.
+  - Updated `FileProvider` authority in `AndroidManifest.xml` to `${applicationId}`.
+  - Updated `FileProvider.getUriForFile(...)` in `ViewExtensions.kt` and `BackupManager.dataChanged(...)` in `SettingsFragment.kt` to use `packageName`.
+  - Added debug-only label `Loop Custom` in `uhabits-android/src/debug/res/values/strings.xml`.
+  - Built debug APK with Microsoft JDK 17 (`BUILD SUCCESSFUL`).
+  - Installed `org.isoron.uhabits.custom` side-by-side on Redmi 6A (`Success`).
+  - User confirmed app works and backup imported correctly.
+  - Next (in a new chat): show short plan for **Phase 2 (Supabase schema)** and wait for approval.
