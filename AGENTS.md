@@ -21,7 +21,7 @@
 - [x] **Phase 2:** Supabase schema
 - [x] **Phase 3:** Phone sync (offline-first, two-way)
 - [x] **Phase 4:** Website / web extension
-- [ ] **Phase 5:** MCP server for Hermes
+- [ ] **Phase 5:** MCP server for Hermes (code complete & pushed; awaiting VPS setup and your OK)
 - [ ] **Phase 6:** UI improvements from designs
 
 ## Rules
@@ -78,10 +78,11 @@
   - Bottom bar always shows: `Syncing`, `Synced at HH:mm`, `Waiting for Wi-Fi`, `Auto sync off`, `Not signed in`, or `Failed`; status updates after background syncs too.
   - Loop's `uhabits.db` stays at version `25`; separate `sync_state.db` (still v2) is used.
   - User confirmed sync tests passed; safety check passed and changes pushed to `origin/custom/v2.3.2`.
-- **Phase 5 (planned, read-only MCP server for Hermes on VPS):**
-  - Use only the publishable key + user email login; never `service_role`.
-  - Build a read-only Python MCP server (stdio) exposing Loop detail-screen statistics ported exactly from `uhabits-core`, with tests against Loop's Kotlin logic and full cloud pagination.
-  - No write/edit/delete/clear tools; skip deleted habits and archived by default.
-  - Use `Asia/Kolkata` for "today"; flag phone settings (first weekday, midnight delay) that can shift numbers.
-  - Save beginner lessons in `LEARN.md`; never commit habit backup/database files or secrets.
-  - Next: implement and test Phase 5, then commit/push and deploy to VPS step by step.
+- **Phase 5 (code complete & pushed; awaiting VPS setup + user OK):**
+  - Built a read-only Python MCP stdio server in `mcp-server/loop_mcp/` exposing only `list_habits`, `get_habit`, `get_habit_history`, and `get_server_settings` (all `readOnlyHint=True`; no write/edit/delete/clear tools).
+  - Uses only the Supabase publishable key + email login; rejects `service_role` / `sb_secret_` keys, fetches all pages of `habits` and `entries`, hides archived by default, skips soft-deleted rows and `YES_AUTO`, and never logs/prints credentials.
+  - Ported Loop detail-screen statistics/state from `uhabits-core`; added Kotlin golden test `LoopStatsGoldenTest.kt` and Python parity tests against its fixture.
+  - Python tests: 80 passed. Kotlin golden test: `:uhabits-core:jvmTest --tests org.isoron.uhabits.core.models.LoopStatsGoldenTest` passed.
+  - Live `verify_history.py` check on a copied phone DB: all old phone history before 2026-12-27 matched Supabase values/notes; only 3 pending today edits and cloud-only entries noted.
+  - Added `mcp-server/README.md` and `.gitignore`; safety check passed (no keys/passwords/databases/`local.properties` staged; `LEARN.md` left untracked).
+  - Next: install on Linux VPS, add Hermes `mcp_servers.loop_habits` config, test in Hermes, then user confirms Phase 5 before Phase 6.
