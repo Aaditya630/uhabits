@@ -20,6 +20,7 @@
 package org.isoron.uhabits.activities.habits.list.views
 
 import dagger.Lazy
+import org.isoron.uhabits.HabitsApplication
 import org.isoron.uhabits.activities.habits.list.ListHabitsSelectionMenu
 import org.isoron.uhabits.core.models.Habit
 import org.isoron.uhabits.core.models.ModelObservable
@@ -56,6 +57,7 @@ class HabitCardListController @Inject constructor(
 
         adapter.performReorder(from, to)
         behavior.onReorderHabit(habitFrom, habitTo)
+        HabitsApplication.activeSyncManager?.onHabitsReordered()
     }
 
     override fun onItemClick(position: Int) {

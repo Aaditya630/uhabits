@@ -100,6 +100,7 @@ class HabitsApplication : Application() {
             modelFactory = component.modelFactory,
             commandRunner = component.commandRunner
         )
+        activeSyncManager = syncManager
         syncManager.startListening()
         if (syncManager.isAutoSyncWifiEnabled() &&
             syncManager.isConfigured() &&
@@ -128,6 +129,7 @@ class HabitsApplication : Application() {
 
     companion object {
         lateinit var component: HabitsApplicationComponent
+        var activeSyncManager: SyncManager? = null
 
         fun isTestMode(): Boolean {
             return try {

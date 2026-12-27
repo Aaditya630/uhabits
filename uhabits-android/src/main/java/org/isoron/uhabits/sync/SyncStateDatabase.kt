@@ -350,11 +350,29 @@ class SyncStateDatabase(context: Context) :
     }
 
     @Synchronized
+    fun removePendingHabitEditIfOlderOrEqual(habitUuid: String, uploadedAt: String) {
+        writableDatabase.delete(
+            "pending_edits",
+            "kind = ? AND habit_uuid = ? AND edited_at <= ?",
+            arrayOf(KIND_HABIT, habitUuid, uploadedAt)
+        )
+    }
+
+    @Synchronized
     fun removePendingHabitEdit(habitUuid: String) {
         writableDatabase.delete(
             "pending_edits",
             "kind = ? AND habit_uuid = ?",
             arrayOf(KIND_HABIT, habitUuid)
+        )
+    }
+
+    @Synchronized
+    fun removePendingEntryEditIfOlderOrEqual(habitUuid: String, entryDate: String, uploadedAt: String) {
+        writableDatabase.delete(
+            "pending_edits",
+            "kind = ? AND habit_uuid = ? AND entry_date = ? AND edited_at <= ?",
+            arrayOf(KIND_ENTRY, habitUuid, entryDate, uploadedAt)
         )
     }
 
@@ -365,6 +383,18 @@ class SyncStateDatabase(context: Context) :
             "kind = ? AND habit_uuid = ? AND entry_date = ?",
             arrayOf(KIND_ENTRY, habitUuid, entryDate)
         )
+    }
+
+    @Synchronized
+    fun hasPendingChanges(): Boolean {
+        if (isBackupRestored()) return true
+        readableDatabase.rawQuery("SELECT 1 FROM pending_edits LIMIT 1", null).use { c ->
+            if (c.moveToFirst()) return true
+        }
+        readableDatabase.rawQuery("SELECT 1 FROM pending_deletes LIMIT 1", null).use { c ->
+            if (c.moveToFirst()) return true
+        }
+        return false
     }
 
     @Synchronized
@@ -391,6 +421,7 @@ class SyncStateDatabase(context: Context) :
         const val KEY_HABITS_CURSOR = "last_habits_cursor"
         const val KEY_ENTRIES_CURSOR = "last_entries_cursor"
         const val KEY_LAST_SYNC_SUMMARY = "last_sync_summary"
+        const val KEY_LAST_SYNC_FAILED = "last_sync_failed"
         const val KEY_LAST_SYNC_AT_MS = "last_sync_at_ms"
         const val KEY_BACKUP_RESTORED = "backup_restored"
         const val KEY_AUTO_SYNC_WIFI = "auto_sync_wifi"

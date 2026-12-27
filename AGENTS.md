@@ -66,10 +66,22 @@
   - Added Wi-Fi auto sync via Android's built-in `JobScheduler` (`AutoSyncJobService.kt`, unmetered only, retries with backoff, `AtomicBoolean` lock) + **Auto sync on Wi-Fi** switch in Settings; manual **Sync now** still works on mobile data.
   - User confirmed both auto sync and real `client_updated_at` edit timestamps work.
   - Next: build and test **Phase 4 (Chrome extension with reminders)** in `chrome-extension/`.
-- **Phase 4 (complete, committed locally):**
+- **Phase 4 (complete & pushed):**
   - Built plain HTML/CSS/JS Manifest V3 Chrome extension in `chrome-extension/` (no build step, free, loaded unpacked).
   - Reuses the same Supabase `habits` and `entries` tables using only the publishable key + email login (stored in `chrome.storage.local`, never in Git).
   - Supports date picker, Yes/Skip/No/Clear, numerical values (`value * 1000`), notes, real `client_updated_at`, and never uploads `YES_AUTO` (`1`).
   - Schedules Chrome alarm notifications from synced Loop habit reminder times plus an optional daily reminder and test notification button.
-  - User confirmed the extension works.
-  - Next: fix Android foreground auto sync & live status bar, then plan **Phase 5 (MCP server for Hermes)**.
+  - User confirmed the extension works; safety check passed (no keys/passwords/keystores/backups/`local.properties` in Git) and commit `cd352e60` was pushed to `origin/custom/v2.3.2`.
+- **Phase 4 follow-up (complete & pushed):**
+  - Sync runs ~3s after any habit change (including reorder), on every app open/return, via Wi-Fi JobScheduler, or via **Sync now**.
+  - Single sync lock + follow-up sync if edits arrive during a sync; pending edits/deletes are only cleared for rows actually uploaded (`edited_at <= uploaded client_updated_at`), so failed/interrupted syncs keep all pending changes.
+  - Bottom bar always shows: `Syncing`, `Synced at HH:mm`, `Waiting for Wi-Fi`, `Auto sync off`, `Not signed in`, or `Failed`; status updates after background syncs too.
+  - Loop's `uhabits.db` stays at version `25`; separate `sync_state.db` (still v2) is used.
+  - User confirmed sync tests passed; safety check passed and changes pushed to `origin/custom/v2.3.2`.
+- **Phase 5 (planned, read-only MCP server for Hermes on VPS):**
+  - Use only the publishable key + user email login; never `service_role`.
+  - Build a read-only Python MCP server (stdio) exposing Loop detail-screen statistics ported exactly from `uhabits-core`, with tests against Loop's Kotlin logic and full cloud pagination.
+  - No write/edit/delete/clear tools; skip deleted habits and archived by default.
+  - Use `Asia/Kolkata` for "today"; flag phone settings (first weekday, midnight delay) that can shift numbers.
+  - Save beginner lessons in `LEARN.md`; never commit habit backup/database files or secrets.
+  - Next: implement and test Phase 5, then commit/push and deploy to VPS step by step.

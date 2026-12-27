@@ -45,7 +45,7 @@ import org.isoron.uhabits.inject.ActivityContextModule
 import org.isoron.uhabits.inject.DaggerHabitsActivityComponent
 import org.isoron.uhabits.inject.HabitsActivityComponent
 import org.isoron.uhabits.inject.HabitsApplicationComponent
-import org.isoron.uhabits.sync.AutoSyncScheduler
+import org.isoron.uhabits.sync.SyncManager
 import org.isoron.uhabits.utils.applyRootViewInsets
 import org.isoron.uhabits.utils.dismissCurrentDialog
 import org.isoron.uhabits.utils.restartWithFade
@@ -112,13 +112,13 @@ class ListHabitsActivity : AppCompatActivity(), Preferences.Listener {
         val syncManager = (applicationContext as HabitsApplication).syncManager
         rootView.syncButton.isEnabled = false
         rootView.syncButton.text = "Syncing..."
-        rootView.syncStatusText.text = "Syncing with cloud..."
+        updateSyncStatusBar()
         Thread {
             val result = syncManager.syncNow()
             runOnUiThread {
                 rootView.syncButton.isEnabled = true
                 rootView.syncButton.text = "Sync now"
-                rootView.syncStatusText.text = result.message
+                updateSyncStatusBar()
                 if (result.success) {
                     adapter.refresh()
                     adapter.notifyDataSetChanged()
@@ -131,13 +131,17 @@ class ListHabitsActivity : AppCompatActivity(), Preferences.Listener {
 
     private fun updateSyncStatusBar() {
         val syncManager = (applicationContext as HabitsApplication).syncManager
-        val email = syncManager.currentEmail()
-        val last = syncManager.lastSyncSummary()
-        rootView.syncStatusText.text = when {
-            !syncManager.isConfigured() -> "Cloud sync not configured"
-            email == null -> "Not signed in"
-            !last.isNullOrBlank() -> last
-            else -> "Signed in: $email"
+        rootView.syncStatusText.text = syncManager.currentStatusText()
+    }
+
+    private fun onSyncCompleted(result: SyncManager.SyncResult) {
+        runOnUiThread {
+            updateSyncStatusBar()
+            if (result.success) {
+                adapter.refresh()
+                adapter.notifyDataSetChanged()
+                rootView.postInvalidate()
+            }
         }
     }
 
@@ -146,7 +150,11 @@ class ListHabitsActivity : AppCompatActivity(), Preferences.Listener {
         screen.onDetached()
         adapter.cancelRefresh()
         dismissCurrentDialog()
-        (applicationContext as HabitsApplication).syncManager.onSyncFinished = null
+        (applicationContext as HabitsApplication).syncManager.let {
+            it.onSyncFinished = null
+            it.onSyncStatusChanged = null
+            it.setForeground(false)
+        }
         super.onPause()
     }
 
@@ -157,22 +165,10 @@ class ListHabitsActivity : AppCompatActivity(), Preferences.Listener {
         midnightTimer.onResume()
 
         val syncManager = (applicationContext as HabitsApplication).syncManager
-        syncManager.onSyncFinished = { result ->
-            runOnUiThread {
-                rootView.syncStatusText.text = result.message
-                if (result.success) {
-                    adapter.refresh()
-                    adapter.notifyDataSetChanged()
-                    rootView.postInvalidate()
-                }
-            }
-        }
-        if (syncManager.isAutoSyncWifiEnabled() &&
-            syncManager.isConfigured() &&
-            syncManager.currentEmail() != null
-        ) {
-            AutoSyncScheduler.scheduleSoon(this)
-        }
+        syncManager.setForeground(true)
+        syncManager.onSyncFinished = { result -> onSyncCompleted(result) }
+        syncManager.onSyncStatusChanged = { runOnUiThread { updateSyncStatusBar() } }
+        syncManager.syncOnResume()
 
         if (appComponent.reminderScheduler.hasHabitsWithReminders()) {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {

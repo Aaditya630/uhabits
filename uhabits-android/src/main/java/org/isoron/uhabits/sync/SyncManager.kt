@@ -3,6 +3,8 @@ package org.isoron.uhabits.sync
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.os.Handler
+import android.os.Looper
 import org.isoron.platform.time.LocalDate
 import org.isoron.uhabits.core.commands.ArchiveHabitsCommand
 import org.isoron.uhabits.core.commands.ChangeHabitColorCommand
@@ -37,7 +39,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  * Coordinates manual, offline-first two-way sync between Loop's SQLite DB
  * and Supabase without modifying Loop's uhabits.db schema.
  *
- * Nothing is uploaded until [syncNow] is explicitly called by the user.
+ * Sync runs after local edits, on app resume, via Wi-Fi JobScheduler, or on manual Sync now.
  */
 class SyncManager(
     context: Context,
@@ -62,6 +64,17 @@ class SyncManager(
 
     @Volatile
     var onSyncFinished: ((SyncResult) -> Unit)? = null
+
+    @Volatile
+    var onSyncStatusChanged: ((String) -> Unit)? = null
+
+    private val foregroundHandler = Handler(Looper.getMainLooper())
+
+    private val resyncNeeded = AtomicBoolean(false)
+    private var foregroundSyncRunnable: Runnable? = null
+
+    @Volatile
+    private var isForeground = false
 
     fun startListening() {
         commandRunner.addListener(this)
@@ -135,9 +148,71 @@ class SyncManager(
                 }
             }
         }
-        if (changed && isAutoSyncWifiEnabled() && isConfigured() && currentEmail() != null) {
-            AutoSyncScheduler.scheduleSoon(appContext)
+        if (changed) {
+            requestSyncSoon()
         }
+    }
+
+    fun onHabitsReordered() {
+        val editedAt = isoNow()
+        var changed = false
+        for (habit in snapshotLocalHabits()) {
+            val uuid = habit.uuid?.trim().orEmpty()
+            if (uuid.isNotEmpty()) {
+                stateDb.recordHabitEdit(uuid, editedAt)
+                changed = true
+            }
+        }
+        if (changed) {
+            requestSyncSoon()
+        }
+    }
+
+    fun setForeground(active: Boolean) {
+        isForeground = active
+        if (!active) {
+            foregroundSyncRunnable?.let { foregroundHandler.removeCallbacks(it) }
+            foregroundSyncRunnable = null
+        }
+    }
+
+    fun syncOnResume() {
+        if (!isConfigured() || currentEmail() == null) {
+            notifyStatusChanged()
+            return
+        }
+        if (isSyncing.get()) {
+            resyncNeeded.set(true)
+            notifyStatusChanged()
+            return
+        }
+        Thread { syncNow() }.start()
+    }
+
+    fun requestSyncSoon(delayMs: Long = 3000L) {
+        if (!isConfigured() || currentEmail() == null) {
+            notifyStatusChanged()
+            return
+        }
+        if (isSyncing.get()) {
+            // A change arrived while a sync is running; run one follow-up after it finishes.
+            resyncNeeded.set(true)
+            notifyStatusChanged()
+            return
+        }
+        if (isAutoSyncWifiEnabled()) {
+            AutoSyncScheduler.scheduleSoon(appContext)
+        } else if (isForeground) {
+            // Foreground-only debounce when auto Wi-Fi sync is off.
+            foregroundSyncRunnable?.let { foregroundHandler.removeCallbacks(it) }
+            val runnable = Runnable {
+                foregroundSyncRunnable = null
+                Thread { syncNow() }.start()
+            }
+            foregroundSyncRunnable = runnable
+            foregroundHandler.postDelayed(runnable, delayMs)
+        }
+        notifyStatusChanged()
     }
 
     fun markBackupRestored() {
@@ -150,6 +225,34 @@ class SyncManager(
 
     fun lastSyncSummary(): String? = stateDb.getMeta(SyncStateDatabase.KEY_LAST_SYNC_SUMMARY)
 
+    @Synchronized
+    fun isSyncing(): Boolean = isSyncing.get()
+
+    @Synchronized
+    fun currentStatusText(): String {
+        if (!client.isConfigured()) return "Not signed in"
+        if (currentEmail() == null) return "Not signed in"
+        if (isSyncing.get()) return "Syncing"
+        val failure = stateDb.getMeta(SyncStateDatabase.KEY_LAST_SYNC_FAILED)
+        if (!failure.isNullOrBlank()) return "Failed"
+        if (stateDb.hasPendingChanges()) {
+            if (!isAutoSyncWifiEnabled()) return "Auto sync off"
+            if (!isOnUnmeteredNetwork()) return "Waiting for Wi-Fi"
+        }
+        val lastAtMs = stateDb.getMeta(SyncStateDatabase.KEY_LAST_SYNC_AT_MS)?.toLongOrNull()
+        if (lastAtMs != null) {
+            val time = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(lastAtMs))
+            return "Synced at $time"
+        }
+        if (!isAutoSyncWifiEnabled()) return "Auto sync off"
+        if (!isOnUnmeteredNetwork()) return "Waiting for Wi-Fi"
+        return "Waiting for Wi-Fi"
+    }
+
+    fun notifyStatusChanged() {
+        onSyncStatusChanged?.invoke(currentStatusText())
+    }
+
     fun isAutoSyncWifiEnabled(): Boolean = stateDb.isAutoSyncWifiEnabled()
 
     fun setAutoSyncWifiEnabled(enabled: Boolean) {
@@ -160,6 +263,7 @@ class SyncManager(
         } else {
             AutoSyncScheduler.cancelAll(appContext)
         }
+        notifyStatusChanged()
     }
 
     fun isOnUnmeteredNetwork(): Boolean {
@@ -184,24 +288,48 @@ class SyncManager(
         if (isAutoSyncWifiEnabled()) {
             AutoSyncScheduler.schedulePeriodic(appContext)
         }
+        notifyStatusChanged()
         return session
     }
 
     fun signOut() {
         stateDb.clearSession()
         AutoSyncScheduler.cancelAll(appContext)
+        notifyStatusChanged()
     }
 
     fun syncNow(): SyncResult {
         if (!isSyncing.compareAndSet(false, true)) {
+            resyncNeeded.set(true)
             return SyncResult(false, "Sync is already running.")
         }
-        try {
-            if (!client.isConfigured()) {
-                return finishError("Supabase config missing in local.properties.")
+        val result = try {
+            notifyStatusChanged()
+            performSync()
+        } catch (e: IOException) {
+            finishError(e.message ?: "Sync failed. Check your connection.")
+        } catch (e: Exception) {
+            finishError("Sync failed: ${e.javaClass.simpleName}")
+        } finally {
+            isSyncing.set(false)
+            if (resyncNeeded.compareAndSet(true, false) &&
+                isConfigured() && currentEmail() != null
+            ) {
+                requestSyncSoon()
+            } else {
+                notifyStatusChanged()
             }
-            val session = ensureValidSession()
-                ?: return finishError("Please sign in under Settings → Cloud Sync.")
+        }
+        onSyncFinished?.invoke(result)
+        return result
+    }
+
+    private fun performSync(): SyncResult {
+        if (!client.isConfigured()) {
+            return finishError("Supabase config missing in local.properties.")
+        }
+        val session = ensureValidSession()
+            ?: return finishError("Please sign in under Settings → Cloud Sync.")
 
             val nowIso = isoNow()
             val backupRestored = stateDb.isBackupRestored()
@@ -259,7 +387,7 @@ class SyncManager(
                     client.upsertHabits(session.accessToken, newHabitRows)
                     for ((uuid, hash, ts) in newHabitMeta) {
                         stateDb.putSyncedHabit(uuid, hash, ts)
-                        stateDb.removePendingHabitEdit(uuid)
+                        stateDb.removePendingHabitEditIfOlderOrEqual(uuid, ts)
                     }
                     uploadedHabits = newHabitRows.size
                 }
@@ -267,7 +395,7 @@ class SyncManager(
                     client.upsertEntries(session.accessToken, newEntryRows)
                     for (m in newEntryMeta) {
                         stateDb.putSyncedEntry(m.uuid, m.dateStr, m.hash, m.ts)
-                        stateDb.removePendingEntryEdit(m.uuid, m.dateStr)
+                        stateDb.removePendingEntryEditIfOlderOrEqual(m.uuid, m.dateStr, m.ts)
                     }
                     uploadedEntries = newEntryRows.size
                 }
@@ -358,7 +486,7 @@ class SyncManager(
                     client.upsertHabits(session.accessToken, habitRows)
                     for ((uuid, hash, ts) in habitMeta) {
                         stateDb.putSyncedHabit(uuid, hash, ts)
-                        stateDb.removePendingHabitEdit(uuid)
+                        stateDb.removePendingHabitEditIfOlderOrEqual(uuid, ts)
                     }
                     uploadedHabits += habitRows.size
                 }
@@ -366,7 +494,7 @@ class SyncManager(
                     client.upsertEntries(session.accessToken, entryRows)
                     for (m in entryMeta) {
                         stateDb.putSyncedEntry(m.uuid, m.dateStr, m.hash, m.ts)
-                        stateDb.removePendingEntryEdit(m.uuid, m.dateStr)
+                        stateDb.removePendingEntryEditIfOlderOrEqual(m.uuid, m.dateStr, m.ts)
                     }
                     uploadedEntries += entryRows.size
                 }
@@ -381,27 +509,19 @@ class SyncManager(
                 downloadedEntries = pullResult.downloadedEntries
             }
 
-            val summary = "Synced: $uploadedHabits↑ habits, $uploadedEntries↑ entries, " +
-                "$downloadedHabits↓ habits, $downloadedEntries↓ entries"
-            stateDb.setMeta(SyncStateDatabase.KEY_LAST_SYNC_SUMMARY, summary)
-            stateDb.setMeta(SyncStateDatabase.KEY_LAST_SYNC_AT_MS, System.currentTimeMillis().toString())
-            val result = SyncResult(
-                success = true,
-                message = summary,
-                uploadedHabits = uploadedHabits,
-                uploadedEntries = uploadedEntries,
-                downloadedHabits = downloadedHabits,
-                downloadedEntries = downloadedEntries
-            )
-            onSyncFinished?.invoke(result)
-            return result
-        } catch (e: IOException) {
-            return finishError(e.message ?: "Sync failed. Check your connection.")
-        } catch (e: Exception) {
-            return finishError("Sync failed: ${e.javaClass.simpleName}")
-        } finally {
-            isSyncing.set(false)
-        }
+        val summary = "Synced: $uploadedHabits↑ habits, $uploadedEntries↑ entries, " +
+            "$downloadedHabits↓ habits, $downloadedEntries↓ entries"
+        stateDb.setMeta(SyncStateDatabase.KEY_LAST_SYNC_SUMMARY, summary)
+        stateDb.setMeta(SyncStateDatabase.KEY_LAST_SYNC_FAILED, null)
+        stateDb.setMeta(SyncStateDatabase.KEY_LAST_SYNC_AT_MS, System.currentTimeMillis().toString())
+        return SyncResult(
+            success = true,
+            message = summary,
+            uploadedHabits = uploadedHabits,
+            uploadedEntries = uploadedEntries,
+            downloadedHabits = downloadedHabits,
+            downloadedEntries = downloadedEntries
+        )
     }
 
     private fun ensureValidSession(): SyncStateDatabase.AuthSession? {
@@ -664,9 +784,8 @@ class SyncManager(
 
     private fun finishError(msg: String): SyncResult {
         stateDb.setMeta(SyncStateDatabase.KEY_LAST_SYNC_SUMMARY, msg)
-        val result = SyncResult(false, msg)
-        onSyncFinished?.invoke(result)
-        return result
+        stateDb.setMeta(SyncStateDatabase.KEY_LAST_SYNC_FAILED, msg)
+        return SyncResult(false, msg)
     }
 
     private data class Quad(
