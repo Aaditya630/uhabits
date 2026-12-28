@@ -16,6 +16,7 @@ import org.isoron.uhabits.core.commands.DeleteHabitsCommand
 import org.isoron.uhabits.core.commands.EditHabitCommand
 import org.isoron.uhabits.core.commands.UnarchiveHabitsCommand
 import org.isoron.uhabits.core.models.Entry
+import android.os.SystemClock
 import org.isoron.uhabits.core.models.Frequency
 import org.isoron.uhabits.core.models.Habit
 import org.isoron.uhabits.core.models.HabitList
@@ -61,6 +62,9 @@ class SyncManager(
     private val stateDb = SyncStateDatabase(appContext)
     private val client = SupabaseClient()
     private val isSyncing = AtomicBoolean(false)
+    private val digest = object : ThreadLocal<MessageDigest>() {
+        override fun initialValue(): MessageDigest = MessageDigest.getInstance("SHA-256")
+    }
 
     @Volatile
     var onSyncFinished: ((SyncResult) -> Unit)? = null
@@ -325,6 +329,7 @@ class SyncManager(
     }
 
     private fun performSync(): SyncResult {
+        val t0 = SystemClock.uptimeMillis()
         if (!client.isConfigured()) {
             return finishError("Supabase config missing in local.properties.")
         }
@@ -333,6 +338,7 @@ class SyncManager(
 
             val nowIso = isoNow()
             val backupRestored = stateDb.isBackupRestored()
+            val dateCache = HashMap<Long, String>()
 
             var uploadedHabits = 0
             var uploadedEntries = 0
@@ -372,7 +378,7 @@ class SyncManager(
                     }
                     for (entry in habit.originalEntries.getKnown()) {
                         if (entry.value == Entry.YES_AUTO) continue
-                        val dateStr = toIsoDate(entry.timestamp.toLocalDate())
+                        val dateStr = isoDateFor(entry.timestamp, dateCache)
                         val key = uuid to dateStr
                         if (!syncedEntries.containsKey(key)) {
                             val hash = hashEntry(entry)
@@ -460,24 +466,36 @@ class SyncManager(
                 for (habit in snapshot) {
                     val uuid = habit.uuid?.trim().orEmpty()
                     if (uuid.isEmpty()) continue
-                    val hHash = hashHabit(habit)
                     val prevHabit = syncedHabits[uuid]
-                    if (prevHabit == null || prevHabit.payloadHash != hHash) {
-                        val editedAt = pendingHabitEdits[uuid] ?: nowIso
-                        habitRows.add(habitToJson(session.userId, habit, editedAt, null))
-                        habitMeta.add(Triple(uuid, hHash, editedAt))
+                    val pendingHabitAt = pendingHabitEdits[uuid]
+                    if (prevHabit == null || pendingHabitAt != null) {
+                        val hHash = hashHabit(habit)
+                        if (prevHabit == null || prevHabit.payloadHash != hHash) {
+                            val editedAt = pendingHabitAt ?: nowIso
+                            habitRows.add(habitToJson(session.userId, habit, editedAt, null))
+                            habitMeta.add(Triple(uuid, hHash, editedAt))
+                        } else if (pendingHabitAt != null) {
+                            stateDb.removePendingHabitEditIfOlderOrEqual(uuid, pendingHabitAt)
+                        }
                     }
                     for (entry in habit.originalEntries.getKnown()) {
                         // Never upload automatically calculated YES_AUTO entries.
                         if (entry.value == Entry.YES_AUTO) continue
-                        val dateStr = toIsoDate(entry.timestamp.toLocalDate())
-                        val eHash = hashEntry(entry)
+                        val dateStr = isoDateFor(entry.timestamp, dateCache)
                         val key = uuid to dateStr
                         val prevEntry = syncedEntries[key]
-                        if (prevEntry == null || prevEntry.payloadHash != eHash) {
-                            val editedAt = pendingEntryEdits[key] ?: nowIso
-                            entryRows.add(entryToJson(session.userId, uuid, dateStr, entry, editedAt, null))
-                            entryMeta.add(Quad(uuid, dateStr, eHash, editedAt))
+                        val pendingEntryAt = pendingEntryEdits[key]
+                        if (prevEntry == null || pendingEntryAt != null) {
+                            val eHash = hashEntry(entry)
+                            if (prevEntry == null || prevEntry.payloadHash != eHash) {
+                                val editedAt = pendingEntryAt ?: nowIso
+                                entryRows.add(entryToJson(session.userId, uuid, dateStr, entry, editedAt, null))
+                                entryMeta.add(Quad(uuid, dateStr, eHash, editedAt))
+                            } else if (pendingEntryAt != null) {
+                                stateDb.removePendingEntryEditIfOlderOrEqual(
+                                    uuid, dateStr, pendingEntryAt
+                                )
+                            }
                         }
                     }
                 }
@@ -543,7 +561,9 @@ class SyncManager(
         habitsCursor: String?,
         entriesCursor: String?
     ): PullCounts {
+        val tp = SystemClock.uptimeMillis()
         val cloudHabits = client.fetchHabitsSince(accessToken, habitsCursor)
+        val syncedHabits = stateDb.getAllSyncedHabits().toMutableMap()
         val cloudEntries = client.fetchEntriesSince(accessToken, entriesCursor)
 
         var appliedHabits = 0
@@ -572,7 +592,7 @@ class SyncManager(
                 val target = existing ?: modelFactory.buildHabit().also { it.uuid = uuid }
                 applyJsonToHabit(row, target)
                 val newHash = hashHabit(target)
-                val prev = stateDb.getAllSyncedHabits()[uuid]
+                val prev = syncedHabits[uuid]
                 if (existing == null) {
                     habitList.add(target)
                     affectedHabits.add(target)
@@ -583,6 +603,7 @@ class SyncManager(
                     appliedHabits++
                 }
                 stateDb.putSyncedHabit(uuid, newHash, clientUpdatedAt)
+                syncedHabits[uuid] = SyncStateDatabase.SyncedRecord(newHash, clientUpdatedAt)
             }
             if (updatedAt.isNotBlank() && (maxHabitCursor == null || updatedAt > maxHabitCursor)) {
                 maxHabitCursor = updatedAt
@@ -763,12 +784,38 @@ class SyncManager(
     }
 
     private fun sha256(input: String): String {
-        val bytes = MessageDigest.getInstance("SHA-256").digest(input.toByteArray(Charsets.UTF_8))
-        return bytes.joinToString("") { "%02x".format(it) }
+        val md = digest.get()!!
+        md.reset()
+        val bytes = md.digest(input.toByteArray(Charsets.UTF_8))
+        val chars = CharArray(bytes.size * 2)
+        for (i in bytes.indices) {
+            val v = bytes[i].toInt() and 0xFF
+            chars[i * 2] = HEX_CHARS[v ushr 4]
+            chars[i * 2 + 1] = HEX_CHARS[v and 0x0F]
+        }
+        return String(chars)
+    }
+
+    private fun isoDateFor(timestamp: Timestamp, cache: MutableMap<Long, String>): String {
+        return cache.getOrPut(timestamp.unixTime) { toIsoDate(timestamp.toLocalDate()) }
     }
 
     private fun toIsoDate(d: LocalDate): String {
-        return String.format(Locale.US, "%04d-%02d-%02d", d.year, d.month, d.day)
+        val y = d.year
+        val m = d.month
+        val day = d.day
+        val chars = CharArray(10)
+        chars[0] = '0' + (y / 1000) % 10
+        chars[1] = '0' + (y / 100) % 10
+        chars[2] = '0' + (y / 10) % 10
+        chars[3] = '0' + y % 10
+        chars[4] = '-'
+        chars[5] = '0' + m / 10
+        chars[6] = '0' + m % 10
+        chars[7] = '-'
+        chars[8] = '0' + day / 10
+        chars[9] = '0' + day % 10
+        return String(chars)
     }
 
     private fun parseIsoDate(iso: String): LocalDate {
@@ -794,4 +841,8 @@ class SyncManager(
         val hash: String,
         val ts: String
     )
+
+    companion object {
+        private val HEX_CHARS = "0123456789abcdef".toCharArray()
+    }
 }

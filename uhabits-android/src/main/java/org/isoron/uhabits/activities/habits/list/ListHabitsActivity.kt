@@ -105,19 +105,23 @@ class ListHabitsActivity : AppCompatActivity(), Preferences.Listener {
         component.listHabitsBehavior.onStartup()
         rootView.applyRootViewInsets()
         rootView.syncButton.setOnClickListener { runManualSync() }
+        rootView.swipeRefresh.setOnRefreshListener { runManualSync() }
         setContentView(rootView)
     }
 
     private fun runManualSync() {
+        if (!rootView.syncButton.isEnabled) return
         val syncManager = (applicationContext as HabitsApplication).syncManager
         rootView.syncButton.isEnabled = false
         rootView.syncButton.text = "Syncing..."
+        rootView.swipeRefresh.isRefreshing = true
         updateSyncStatusBar()
         Thread {
             val result = syncManager.syncNow()
             runOnUiThread {
                 rootView.syncButton.isEnabled = true
                 rootView.syncButton.text = "Sync now"
+                rootView.swipeRefresh.isRefreshing = false
                 updateSyncStatusBar()
                 if (result.success) {
                     adapter.refresh()

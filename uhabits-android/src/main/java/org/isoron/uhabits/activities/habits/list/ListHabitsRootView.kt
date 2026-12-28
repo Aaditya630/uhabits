@@ -30,6 +30,7 @@ import android.widget.LinearLayout
 import android.widget.RelativeLayout
 import android.widget.RelativeLayout.ABOVE
 import android.widget.TextView
+import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import nl.dionsegijn.konfetti.xml.KonfettiView
 import org.isoron.uhabits.R
 import org.isoron.uhabits.activities.common.views.ScrollableChart
@@ -76,6 +77,10 @@ class ListHabitsRootView @Inject constructor(
 ) : FrameLayout(context), ModelObservable.Listener {
 
     val listView: HabitCardListView = habitCardListViewFactory.create()
+    val swipeRefresh = SwipeRefreshLayout(context).apply {
+        addView(listView, LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        setOnChildScrollUpCallback { _, _ -> listView.canScrollVertically(-1) }
+    }
     val llEmpty = EmptyListView(context)
     val tbar = buildToolbar()
     val konfettiView = KonfettiView(context).apply {
@@ -133,7 +138,7 @@ class ListHabitsRootView @Inject constructor(
             addAtTop(tbar)
             addBelow(header, tbar)
             addAtBottom(syncBarContainer)
-            addBelow(listView, header, height = MATCH_PARENT) {
+            addBelow(swipeRefresh, header, height = MATCH_PARENT) {
                 it.addRule(ABOVE, syncBarContainer.id)
             }
             addBelow(llEmpty, header, height = MATCH_PARENT) {
